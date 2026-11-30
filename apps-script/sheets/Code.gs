@@ -205,11 +205,24 @@ function moveToOtherFile_(e, sh, L, r) {
 
 // ---------- Menu and one-time setup ----------
 function onOpen() {
+  register_();
   SpreadsheetApp.getUi().createMenu('Extras')
     .addItem('Turn on extras (one time)', 'turnOnExtras')
     .addItem('Open notes box for selected row', 'openDetailsForSelection')
     .addItem('Send me the High priority email now', 'sendDailyEmail')
     .addToUi();
+}
+
+// Leaves this script's ID on the sheet, so the Planner script can find it and keep it up to date from GitHub.
+function register_() {
+  try {
+    const ss = SpreadsheetApp.getActive();
+    const id = ScriptApp.getScriptId();
+    const found = ss.createDeveloperMetadataFinder().withKey('plannerScriptId').find();
+    if (found.length === 1 && found[0].getValue() === id) return;
+    found.forEach(m => m.remove());
+    ss.addDeveloperMetadata('plannerScriptId', id);
+  } catch (err) {}
 }
 
 function openDetailsForSelection() {
@@ -222,6 +235,7 @@ function openDetailsForSelection() {
 
 function turnOnExtras() {
   const ss = SpreadsheetApp.getActive();
+  register_();
   ScriptApp.getProjectTriggers().forEach(t => ScriptApp.deleteTrigger(t));
   ScriptApp.newTrigger('onEditExtras').forSpreadsheet(ss).onEdit().create();
   if (thisFileName_(ss) === 'Personal') {

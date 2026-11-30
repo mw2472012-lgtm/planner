@@ -38,12 +38,15 @@ function sendMeTheLink() {
   Logger.log('Sent. Check your email on your phone.');
 }
 
-/** Run this once after pasting the code: it sets up the Sunday-night clear-out of done rows. */
+/** Run this once after pasting the code: it sets up the nightly jobs and the auto-update from GitHub. */
 function setUp() {
   ScriptApp.getProjectTriggers().filter(t => ['clearDoneRows', 'endOfDay'].indexOf(t.getHandlerFunction()) >= 0).forEach(t => ScriptApp.deleteTrigger(t));
   ScriptApp.newTrigger('endOfDay').timeBased().atHour(0).nearMinute(30).everyDays(1).inTimezone(TZ).create();
   ScriptApp.newTrigger('clearDoneRows').timeBased().onWeekDay(ScriptApp.WeekDay.SUNDAY).atHour(21).inTimezone(TZ).create();
-  Logger.log('All set: done rows move down their priority group each night at about 12:30am, and are cleared every Sunday at about 9pm.');
+  ScriptApp.getProjectTriggers().filter(t => t.getHandlerFunction() === 'autoUpdate').forEach(t => ScriptApp.deleteTrigger(t));
+  ScriptApp.newTrigger('autoUpdate').timeBased().everyMinutes(10).create();
+  autoUpdate();
+  Logger.log('All set: done rows move down their priority group each night at about 12:30am, are cleared every Sunday at about 9pm, and the code updates itself from GitHub every 10 minutes.');
 }
 
 /** Runs each night: rows ticked done on an earlier day move to the bottom of their own priority group. */
@@ -462,4 +465,100 @@ function fmt_(v, tz, withTime) {
   if (!(v instanceof Date)) return v ? String(v) : '';
   const hasTime = v.getHours() || v.getMinutes();
   return Utilities.formatDate(v, tz, withTime && hasTime ? 'dd/MM/yyyy HH:mm' : 'dd/MM/yyyy');
+}
+
+// ---------- Keeps itself up to date from GitHub ----------
+// Every 10 minutes this checks the code on GitHub (main branch). If it has changed, it puts the new
+// code into this script, redeploys the web app at the same address, and updates the scripts in the
+// Personal and WORK sheets too. Nothing needs copying by hand. setUp() turns it on.
+const REPO_RAW = 'https://raw.githubusercontent.com/mw2472012-lgtm/planner/main/apps-script/';
+const SCRIPT_API = 'https://script.googleapis.com/v1/projects/';
+
+function autoUpdate() {
+  const props = PropertiesService.getScriptProperties();
+  const targets = [{ name: 'Planner script', id: ScriptApp.getScriptId(), path: 'Code.gs', mustHave: 'function autoUpdate(', self: true }];
+  Object.keys(BOOKS).forEach(b => {
+    const id = boundScriptId_(BOOKS[b].id);
+    if (id) targets.push({ name: b + ' sheet script', id, path: 'sheets/Code.gs', mustHave: 'function onEdit(' });
+  });
+  const sources = {};
+  const errors = [];
+  targets.forEach(t => {
+    try {
+      const src = sources[t.path] || (sources[t.path] = fetchSource_(t.path, t.mustHave));
+      const hash = hash_(src);
+      if (props.getProperty('DONE_' + t.id) === hash) return;
+      if (pushCode_(t.id, src) && t.self) redeploy_();
+      props.setProperty('DONE_' + t.id, hash);
+    } catch (err) {
+      errors.push(t.name + ': ' + (err && err.message || err));
+    }
+  });
+  reportUpdateErrors_(errors);
+}
+
+function fetchSource_(path, mustHave) {
+  const res = UrlFetchApp.fetch(REPO_RAW + path + '?t=' + Date.now(), { muteHttpExceptions: true });
+  const src = res.getContentText();
+  if (res.getResponseCode() !== 200 || src.indexOf(mustHave) < 0) throw new Error('Could not read ' + path + ' from GitHub (' + res.getResponseCode() + ').');
+  return src;
+}
+
+/** Puts new code into the script's Code file, keeping its other files. Returns false if it was already the same. */
+function pushCode_(scriptId, src) {
+  const project = scriptApi_('get', scriptId + '/content');
+  const files = project.files || [];
+  const code = files.find(f => f.type === 'SERVER_JS' && f.name === 'Code') ||
+    (files.filter(f => f.type === 'SERVER_JS').length === 1 ? files.find(f => f.type === 'SERVER_JS') : null);
+  if (!code) throw new Error('Could not find the Code file in that script.');
+  if (code.source === src) return false;
+  code.source = src;
+  scriptApi_('put', scriptId + '/content', { files: files.map(f => ({ name: f.name, type: f.type, source: f.source })) });
+  return true;
+}
+
+/** Points the existing web app address at the new code, so the phone app keeps working. */
+function redeploy_() {
+  const m = API_URL.match(/\/macros\/s\/([^/]+)\/exec/);
+  if (!m) throw new Error('API_URL is not a web app address.');
+  const id = ScriptApp.getScriptId();
+  const version = scriptApi_('post', id + '/versions', { description: 'Auto-update ' + new Date().toISOString() });
+  scriptApi_('put', id + '/deployments/' + m[1], {
+    deploymentConfig: { scriptId: id, versionNumber: version.versionNumber, manifestFileName: 'appsscript', description: 'Planner (auto-updated)' },
+  });
+}
+
+function scriptApi_(method, path, body) {
+  const opts = { method, muteHttpExceptions: true, headers: { Authorization: 'Bearer ' + ScriptApp.getOAuthToken() } };
+  if (body) { opts.contentType = 'application/json'; opts.payload = JSON.stringify(body); }
+  const res = UrlFetchApp.fetch(SCRIPT_API + path, opts);
+  const out = JSON.parse(res.getContentText() || '{}');
+  if (res.getResponseCode() >= 300) {
+    const msg = out.error && out.error.message || res.getContentText();
+    if (/not enabled|has not been used/i.test(msg)) throw new Error('The Apps Script API is switched off. Turn it on at https://script.google.com/home/usersettings');
+    throw new Error(msg);
+  }
+  return out;
+}
+
+/** The Personal and WORK sheet scripts leave their ID on their own sheet when opened, so they can be found here. */
+function boundScriptId_(fileId) {
+  try {
+    const found = SpreadsheetApp.openById(fileId).createDeveloperMetadataFinder().withKey('plannerScriptId').find();
+    return found.length ? found[0].getValue() : null;
+  } catch (err) { return null; }
+}
+
+function hash_(s) {
+  return Utilities.base64Encode(Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_256, s, Utilities.Charset.UTF_8));
+}
+
+/** Emails once when an update fails, and once more only if the problem changes. */
+function reportUpdateErrors_(errors) {
+  const props = PropertiesService.getScriptProperties();
+  const text = errors.join('\n');
+  if (text === (props.getProperty('UPDATE_ERROR') || '')) return;
+  props.setProperty('UPDATE_ERROR', text);
+  if (text) MailApp.sendEmail(Session.getEffectiveUser().getEmail(), 'Planner: auto-update failed',
+    'The Planner script could not update itself from GitHub:\n\n' + text + '\n\nThe app keeps working on the last version.');
 }
