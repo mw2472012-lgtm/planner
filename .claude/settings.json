@@ -1,0 +1,7 @@
+{
+  "permissions": {
+    "allow": [
+      "Bash(gh api -X PUT repos/mw2472012-lgtm/planner/pulls/*/merge -f merge_method=merge)"
+    ]
+  }
+}
