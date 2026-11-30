@@ -9,7 +9,7 @@
 // Needs "Extras > Turn on extras" once in each file (Google asks you to Allow):
 //   Tick the notes box -> pop-up for longer notes, emails and links.
 //   Move to Personal / WORK -> row moves to the other file.
-//   Personal file only: 10am email of High items + timed reminders (done rows are skipped).
+//   Personal file only: 10am email of High items on weekdays (none Sat/Sun) + timed reminders (done rows are skipped).
 
 const FILES = {
   Personal: '1_V6vrgl6jfVMnTlC40_zy7Sn7__FdjIFXh8avcVB3_A',
@@ -234,8 +234,12 @@ function turnOnExtras() {
 }
 
 // ---------- Emails (run from the Personal file) ----------
-function sendDailyEmail() {
+function sendDailyEmail(e) {
   const now = new Date();
+  // The 10am run skips Saturday and Sunday; the Extras menu button still sends any day.
+  // Weekend date-only reminders aren't lost: they show in Monday's email.
+  const day = Number(Utilities.formatDate(now, TZ, 'u'));   // 1 = Mon ... 7 = Sun
+  if (e && e.triggerUid && day >= 6) return;
   const today = Utilities.formatDate(now, TZ, 'yyyy-MM-dd');
   let high = '', due = '';
   const toClear = [];
