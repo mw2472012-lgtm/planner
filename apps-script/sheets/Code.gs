@@ -248,8 +248,13 @@ function turnOnExtras() {
 }
 
 // ---------- Emails (run from the Personal file) ----------
-function sendDailyEmail() {
+// No emails on Saturdays. Saturday's date-only reminders go in Sunday's 10am email instead.
+// (The "Send me the High priority email now" menu item still works any day.)
+const isSaturday_ = d => Utilities.formatDate(d, TZ, 'u') === '6';
+
+function sendDailyEmail(e) {
   const now = new Date();
+  if (e && isSaturday_(now)) return;
   const today = Utilities.formatDate(now, TZ, 'yyyy-MM-dd');
   let high = '', due = '';
   const toClear = [];
@@ -301,6 +306,7 @@ function sendDailyEmail() {
 // Repeats only run on the reminder's own day (from 9am if no time was set), and stop when the task is done.
 function checkReminders() {
   const now = new Date();
+  if (isSaturday_(now)) return;                          // no emails on Saturdays
   ['Personal', 'WORK'].forEach(f => {
     const ss = SpreadsheetApp.openById(FILES[f]);
     const L = LAYOUT['To-do'];
@@ -318,6 +324,7 @@ function checkReminders() {
       if (dateOnly && !hrs) return;                      // date-only goes in the 10am email
       if (dateOnly) d = new Date(d.getTime() + REPEAT_START_HOUR * 3600000);
       if (d > now) return;
+      if (!hrs && isSaturday_(d) && Number(Utilities.formatDate(now, TZ, 'H')) < 9) return;  // Saturday's waits until 9am Sunday
       const cell = sh.getRange(i + 2, L.remind);
       const day = Utilities.formatDate(d, TZ, 'yyyy-MM-dd');
       if (hrs && day < Utilities.formatDate(now, TZ, 'yyyy-MM-dd')) { cell.clearContent(); return; }  // that day has passed
