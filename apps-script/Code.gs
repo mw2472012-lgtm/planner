@@ -496,6 +496,20 @@ function autoUpdate() {
     }
   });
   reportUpdateErrors_(errors);
+  eveningSort_();
+}
+
+/** Once each evening, after the 7:59pm filing job, puts the newly filed notes under the High items. */
+function eveningSort_() {
+  const now = new Date();
+  const hm = Utilities.formatDate(now, TZ, 'HHmm'), day = Utilities.formatDate(now, TZ, 'yyyyMMdd');
+  const props = PropertiesService.getScriptProperties();
+  if (hm < '2010' || props.getProperty('EVENING_SORT') === day) return;
+  Object.keys(BOOKS).forEach(b => BOOKS[b].tabs.filter(t => t !== 'To film').forEach(t => {
+    const sh = SpreadsheetApp.openById(BOOKS[b].id).getSheetByName(t);
+    if (sh) sortTab_(sh);
+  }));
+  props.setProperty('EVENING_SORT', day);
 }
 
 function fetchSource_(path, mustHave) {
