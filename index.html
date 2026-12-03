@@ -153,7 +153,8 @@
 (() => {
   const $ = s => document.querySelector(s);
   const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-  const RANK = { New: 0, High: 1, Medium: 2, Low: 3 };
+  const RANK = { New: 0, High: 1, Medium: 2, Low: 3 };            // order of the priority buttons
+  const ORDER = { High: 0, New: 1, Medium: 2, '': 3, Low: 4 };     // order in the list (same as the sheets)
   const PCOL = { New: 'var(--p-new)', High: 'var(--p-high)', Medium: 'var(--p-medium)', Low: 'var(--p-low)' };
   const BOOKNAME = { personal: 'Personal', work: 'Work' };
   const URL_RE = /https?:\/\/[^\s]+/g;
@@ -239,7 +240,9 @@
     const td = tabData(op.book, op.tab); if (!td) return;
     const i = td.items.findIndex(x => x.text === op.text);
     if (op.action === 'add') {
-      td.items.unshift({ row: 2, text: op.text, priority: 'New', area: op.area || '', done: false, pending: true });
+      // New items go under the High ones, so the top of the list stays your real priorities.
+      const at = td.items.findIndex(x => x.priority !== 'High');
+      td.items.splice(at < 0 ? td.items.length : at, 0, { row: 2, text: op.text, priority: 'New', area: op.area || '', done: false, pending: true });
     } else if (i >= 0) {
       const it = td.items[i]; it.pending = true;
       if (op.action === 'move') {
@@ -261,7 +264,7 @@
         if (op.priority) {
           it.priority = op.priority;
           td.items.splice(i, 1);
-          let at = td.items.findIndex(x => (RANK[x.priority] ?? 9) > RANK[op.priority]);
+          let at = td.items.findIndex(x => (ORDER[x.priority] ?? 3) > ORDER[op.priority]);
           td.items.splice(at < 0 ? td.items.length : at, 0, it);
         }
       }

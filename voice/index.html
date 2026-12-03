@@ -76,9 +76,9 @@
   </section>
 
   <section id="app" class="hidden">
-    <textarea id="note" placeholder="Talk with Wispr Flow. It saves by itself – just close the app when you're done."></textarea>
+    <textarea id="note" placeholder="Talk with Wispr Flow, then tap Save. Pauses are fine – nothing saves until you tap Save (or close the app)."></textarea>
     <button class="undo" id="undo" type="button" disabled>↶ Undo</button>
-    <button class="bigbtn" id="save" disabled>Save now</button>
+    <button class="bigbtn" id="save" disabled>Save note</button>
     <div class="status" id="status"></div>
 
     <h2 id="waitHead">Waiting for tonight's sort</h2>
@@ -227,7 +227,7 @@
   let idle;
   note.addEventListener('input', () => {
     updateBtn(); store.set('voiceDraft', note.value);
-    clearTimeout(idle); idle = setTimeout(() => save(true), 4000);   // saves itself 4 seconds after you stop talking
+    // No autosave while you talk: tap Save when you're done (closing the app or locking the phone still saves).
   });
   updateBtn();
   function save(auto) {

@@ -25,7 +25,8 @@ const BOOKS = {
 };
 const RANK = { New: 0, High: 1, Medium: 2, Low: 3 };
 // Sort order, same as the sheets' own script: New, High, Medium, blank, Low.
-const SORT_RANK = { New: 0, High: 1, Medium: 2, '': 3, Low: 4 };
+// High stays on top; new items land just under it, so the top of each list is always your real priorities.
+const SORT_RANK = { High: 0, New: 1, Medium: 2, '': 3, Low: 4 };
 const TZ = 'Europe/London';
 const INBOX_TAB = 'Voice inbox';   // hidden tab in Personal: Note | Recorded | ID
 
@@ -187,7 +188,8 @@ const ACTIONS = {
 
   /** Add a new row at the top of a tab, marked New. */
   add(p) {
-    addRow_(p.book, p.tab, p.text, p.area);
+    const sh = addRow_(p.book, p.tab, p.text, p.area);
+    placeRow_(sh, 2, cols_(sh), 'New');   // goes under the High items, not above them
     return true;
   },
 
@@ -210,7 +212,7 @@ const ACTIONS = {
     if (priority in RANK && priority !== 'New') {
       dst.getRange(2, dc.pri + 1).setValue(priority);
       placeRow_(dst, 2, dc, priority);
-    }
+    } else placeRow_(dst, 2, dc, 'New');
     if (p.book !== p.toBook || p.tab !== p.toTab) src.deleteRow(find_(src, { row: r, text: p.text }));
     return true;
   },
@@ -495,6 +497,20 @@ function autoUpdate() {
     }
   });
   reportUpdateErrors_(errors);
+  eveningSort_();
+}
+
+/** Once each evening (just after the 7:59pm filing), put the new notes under the High items. */
+function eveningSort_() {
+  const now = new Date();
+  const hm = Utilities.formatDate(now, TZ, 'HHmm'), day = Utilities.formatDate(now, TZ, 'yyyyMMdd');
+  const props = PropertiesService.getScriptProperties();
+  if (hm < '2010' || hm > '2059' || props.getProperty('EVENING_SORT') === day) return;
+  Object.keys(BOOKS).forEach(b => BOOKS[b].tabs.filter(t => t !== 'To film').forEach(t => {
+    const sh = SpreadsheetApp.openById(BOOKS[b].id).getSheetByName(t);
+    if (sh) sortTab_(sh);
+  }));
+  props.setProperty('EVENING_SORT', day);
 }
 
 function fetchSource_(path, mustHave) {
