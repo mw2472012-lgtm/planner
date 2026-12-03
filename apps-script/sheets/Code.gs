@@ -1,6 +1,6 @@
 // Personal / WORK sheets. The same code runs in both files.
 // Works straight away (no permission needed):
-//   Pick a Priority -> rows re-order (New, High, Medium, blank, Low).
+//   Pick a Priority -> rows re-order (High, New, Medium, blank, Low). Only High sits at the very top.
 //   Tick Done?/Bought? -> row is struck through and stays where it is. Overnight it moves to the bottom
 //   of its own priority group, and every Sunday night done rows are deleted (both run by the Planner app's script).
 //   Untick it -> strike-through comes off.
@@ -25,7 +25,7 @@ const LAYOUT = {
   'Notes & ideas': {prio:1, text:2, det:3, area:4, move:5, date:6, width:6},
   'To film':       {prio:1, text:2, det:3, area:4, date:8, width:9},  // no Done/Move: Captured? keeps the row
 };
-const RANK = {'New': 0, 'High': 1, 'Medium': 2, '': 3, 'Low': 4};
+const RANK = {'High': 0, 'New': 1, 'Medium': 2, '': 3, 'Low': 4};
 const REPEAT_HRS = {'Every 1 hr': 1, 'Every 3 hrs': 3, 'Every 6 hrs': 6};
 const REPEAT_START_HOUR = 9;   // a repeat set with a date but no time starts at 9am
 const HAS_DETAILS = '#9fc5e8';
@@ -88,7 +88,7 @@ function dayOf_(d) {
 }
 
 // Sorts with the sheet's own sort, so notes, colours and tick-boxes move with their row.
-// Order: New, High, Medium, blank, Low. Within each, rows ticked done before today go last
+// Order: High, New, Medium, blank, Low. Within each, rows ticked done before today go last
 // (rows ticked today stay where they are until the night). Empty rows go to the very bottom.
 function sortByPriority_(sh, L) {
   const last = lastDataRow_(sh, L);
