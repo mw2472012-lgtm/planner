@@ -153,7 +153,12 @@
 (() => {
   const $ = s => document.querySelector(s);
   const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-  const RANK = { New: 0, High: 1, Medium: 2, Low: 3 };
+  const RANK = { New: 0, High: 1, Medium: 2, Low: 3 };   // the order of the Priority buttons
+  // List order (same as the sheets): High first, then New, Medium, blank, Low.
+  const ORDER = { High: 0, New: 1, Medium: 2, '': 3, Low: 4 };
+  const orderOf = p => ORDER[String(p ?? '').trim()] ?? 3;
+  // Puts an item in its place: after the others of its priority (so High stays at the top).
+  const placeItem = (items, it) => { const at = items.findIndex(x => orderOf(x.priority) > orderOf(it.priority)); items.splice(at < 0 ? items.length : at, 0, it); };
   const PCOL = { New: 'var(--p-new)', High: 'var(--p-high)', Medium: 'var(--p-medium)', Low: 'var(--p-low)' };
   const BOOKNAME = { personal: 'Personal', work: 'Work' };
   const URL_RE = /https?:\/\/[^\s]+/g;
@@ -239,13 +244,13 @@
     const td = tabData(op.book, op.tab); if (!td) return;
     const i = td.items.findIndex(x => x.text === op.text);
     if (op.action === 'add') {
-      td.items.unshift({ row: 2, text: op.text, priority: 'New', area: op.area || '', done: false, pending: true });
+      placeItem(td.items, { row: 2, text: op.text, priority: 'New', area: op.area || '', done: false, pending: true });
     } else if (i >= 0) {
       const it = td.items[i]; it.pending = true;
       if (op.action === 'move') {
         td.items.splice(i, 1);
         const to = tabData(op.toBook, op.toTab);
-        if (to) to.items.unshift({ ...it, area: op.toBook === op.book ? it.area : '', done: false });
+        if (to) placeItem(to.items, { ...it, priority: it.priority in RANK ? it.priority : 'New', area: op.toBook === op.book ? it.area : '', done: false });
       }
       else if (op.action === 'remove') td.items.splice(i, 1);
       else if (op.action === 'done') { it.done = true; it.modified = new Date().toLocaleDateString('en-GB'); }
@@ -261,8 +266,7 @@
         if (op.priority) {
           it.priority = op.priority;
           td.items.splice(i, 1);
-          let at = td.items.findIndex(x => (RANK[x.priority] ?? 9) > RANK[op.priority]);
-          td.items.splice(at < 0 ? td.items.length : at, 0, it);
+          placeItem(td.items, it);
         }
       }
     }

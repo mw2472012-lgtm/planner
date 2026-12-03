@@ -4,8 +4,9 @@
  *
  * It does the same things the sheets do when you edit them by hand, because sheet
  * scripts don't react to changes made by another script:
- *   - new notes go in at the top, marked New, with today's Date modified
- *   - changing Priority moves the row into place (New, High, Medium, Low)
+ *   - new notes are marked New, with today's Date modified, and go in under the High rows
+ *     (only High priorities sit at the very top)
+ *   - changing Priority moves the row into place (High, New, Medium, Low)
  *   - Done? / Bought? ticks the row and strikes it through where it is; overnight endOfDay() moves it
  *     to the bottom of its own priority group, and clearDoneRows() deletes done rows every Sunday night
  *     (setUp() installs both). Captured? (To film) ticks it and keeps it.
@@ -24,8 +25,8 @@ const BOOKS = {
   work:     { id: '1ueRmxGq1M2oQX3TkOfiEPdLRHQ-Yw9h5eAbsH-C5tOc', tabs: ['To-do', 'To buy', 'Remember', 'Notes & ideas', 'To film'] },
 };
 const RANK = { New: 0, High: 1, Medium: 2, Low: 3 };
-// Sort order, same as the sheets' own script: New, High, Medium, blank, Low.
-const SORT_RANK = { New: 0, High: 1, Medium: 2, '': 3, Low: 4 };
+// Sort order, same as the sheets' own script: High, New, Medium, blank, Low.
+const SORT_RANK = { High: 0, New: 1, Medium: 2, '': 3, Low: 4 };
 const TZ = 'Europe/London';
 const INBOX_TAB = 'Voice inbox';   // hidden tab in Personal: Note | Recorded | ID
 
@@ -185,9 +186,11 @@ const ACTIONS = {
     return true;
   },
 
-  /** Add a new row at the top of a tab, marked New. */
+  /** Add a new row, marked New, under the High rows. */
   add(p) {
-    addRow_(p.book, p.tab, p.text, p.area);
+    const sh = addRow_(p.book, p.tab, p.text, p.area);
+    const c = cols_(sh);
+    if (c.pri >= 0) placeRow_(sh, 2, c, 'New');
     return true;
   },
 
@@ -207,10 +210,8 @@ const ACTIONS = {
         ? dv.getCriteriaValues()[0].indexOf(area) >= 0 : p.book === p.toBook;
       if (!ok) dst.getRange(2, dc.area + 1).setValue('');
     }
-    if (priority in RANK && priority !== 'New') {
-      dst.getRange(2, dc.pri + 1).setValue(priority);
-      placeRow_(dst, 2, dc, priority);
-    }
+    if (priority in RANK && priority !== 'New') dst.getRange(2, dc.pri + 1).setValue(priority);
+    if (dc.pri >= 0) placeRow_(dst, 2, dc, priority in RANK ? priority : 'New');
     if (p.book !== p.toBook || p.tab !== p.toTab) src.deleteRow(find_(src, { row: r, text: p.text }));
     return true;
   },
@@ -276,7 +277,7 @@ const ACTIONS = {
   },
 };
 
-/** Put a new row at the top of a tab, marked New, copying the look of the row below. */
+/** Put a new row in at row 2, marked New, copying the look of the row below (the caller then moves it into place). */
 function addRow_(book, tab, text, area) {
   const sh = sheet_(book, tab);
   const n = sh.getLastColumn();
@@ -421,12 +422,12 @@ function find_(sh, p) {
   throw new Error('That item has changed in the sheet. Pull down to refresh.');
 }
 
-/** Move row r so it sits with the others of the same priority (New, High, Medium, Low). */
+/** Move row r so it sits with the others of the same priority (High, New, Medium, Low). */
 function placeRow_(sh, r, c, priority) {
   const last = sh.getLastRow();
   if (last < 3) return;
   const data = sh.getRange(2, 1, last - 1, Math.max(c.pri, c.text, c.done, c.date) + 1).getValues();
-  // Same order as the sheets' own script (New, High, Medium, blank, Low); within a priority,
+  // Same order as the sheets' own script (High, New, Medium, blank, Low); within a priority,
   // rows ticked done before today sit at the bottom of that priority.
   const rankOf = row => orderKey_(c, data[row - 2]);
   const mine = r >= 2 && r <= last ? rankOf(r) : orderKey_(c, Object.assign([], { [c.pri]: priority }));
