@@ -18,13 +18,29 @@ const FILES = {
 const EMAIL_TO = 'wells247@hotmail.com';
 const TZ = 'Europe/London';
 
-const LAYOUT = {
-  'To-do':         {prio:1, text:2, det:3, area:4, done:5, move:6, date:7, remind:8, repeat:9, width:9},
-  'To buy':        {prio:1, text:2, det:3, area:4, done:5, move:6, date:7, width:7},
-  'Remember':      {prio:1, text:2, det:3, area:4, move:5, date:6, width:6},
-  'Notes & ideas': {prio:1, text:2, det:3, area:4, move:5, date:6, width:6},
-  'To film':       {prio:1, text:2, det:3, area:4, date:8, width:9},  // no Done/Move: Captured? keeps the row
-};
+const TABS = ['To-do', 'To buy', 'Remember', 'Notes & ideas', 'To film'];
+
+// Finds each column by its heading in row 1, so columns can be moved or added freely.
+// Numbers are 1-based; 0 means the tab has no such column. To film has no Done/Move: Captured? keeps the row.
+function layout_(sh) {
+  if (!sh || TABS.indexOf(sh.getName()) < 0) return null;
+  const h = sh.getRange(1, 1, 1, sh.getLastColumn()).getValues()[0].map(x => String(x).trim());
+  const f = re => h.findIndex(x => re.test(x)) + 1;
+  let width = h.length;
+  while (width > 0 && h[width - 1] === '') width--;
+  return {
+    prio: f(/^Priority$/i) || 1,
+    text: 2,
+    det: f(/📝/),
+    area: f(/^(Area|Project)$/i),
+    done: f(/^(Done|Bought)\?$/i),
+    move: f(/^Move to$/i),
+    date: f(/^Date modified$/i),
+    remind: f(/Remind me on/i),
+    repeat: f(/^Repeat$/i),
+    width: width,
+  };
+}
 const RANK = {'High': 0, 'New': 1, 'Medium': 2, '': 3, 'Low': 4};
 const REPEAT_HRS = {'Every 1 hr': 1, 'Every 3 hrs': 3, 'Every 6 hrs': 6};
 const REPEAT_START_HOUR = 9;   // a repeat set with a date but no time starts at 9am
@@ -40,14 +56,15 @@ function otherFileName_(ss) {
 // ---------- Simple trigger: runs for every edit, no permission needed ----------
 function onEdit(e) {
   const sh = e.range.getSheet();
-  const L = LAYOUT[sh.getName()];
-  if (!L || e.range.getRow() < 2 || e.range.getNumRows() > 1 || e.range.getNumColumns() > 1) return;
+  if (e.range.getRow() < 2 || e.range.getNumRows() > 1 || e.range.getNumColumns() > 1) return;
+  const L = layout_(sh);
+  if (!L) return;
   const col = e.range.getColumn();
   const r = e.range.getRow();
-  if (col === L.det) return;                                   // handled by the pop-up
-  if (col === L.move && FILES[e.value]) return;                // handled by the cross-file move
+  if (L.det && col === L.det) return;                                   // handled by the pop-up
+  if (L.move && col === L.move && FILES[e.value]) return;                // handled by the cross-file move
   if (L.done && col === L.done) return doneChanged_(e, sh, L, r);
-  if (col === L.move) return moveRow_(e, sh, L, r);
+  if (L.move && col === L.move) return moveRow_(e, sh, L, r);
   if (col !== L.date && col <= L.width) stampDate_(sh, L, r);
   // Sort only once the row has text, so picking a priority before typing (or typing after) both work.
   const hasText = String(sh.getRange(r, L.text).getValue()).trim() !== '';
@@ -65,6 +82,7 @@ function lastDataRow_(sh, L) {
 }
 
 function stampDate_(sh, L, r) {
+  if (!L.date) return;
   sh.getRange(r, L.date).setValue(Utilities.formatDate(new Date(), TZ, 'dd/MM/yyyy'));
 }
 
@@ -100,7 +118,7 @@ function sortByPriority_(sh, L) {
   const keys = rows.map((p, i) => {
     let k = RANK[String(p[L.prio - 1]).trim()];
     if (k === undefined) k = 3;
-    k = k * 2 + (isDone_(L, p) && dayOf_(p[L.date - 1]) < today ? 1 : 0);
+    k = k * 2 + (isDone_(L, p) && (!L.date || dayOf_(p[L.date - 1]) < today) ? 1 : 0);
     if (String(p[L.text - 1]).trim() === '') k = 99;         // empty rows go to the bottom
     return [k * 100000 + i];
   });
@@ -113,17 +131,19 @@ function sortByPriority_(sh, L) {
 // Move to another tab in the same file.
 function moveRow_(e, sh, from, r) {
   const targetName = e.value;
-  const to = LAYOUT[targetName];
+  const tgt = e.source.getSheetByName(targetName);
+  const to = layout_(tgt);
   if (!to || targetName === sh.getName()) return;
   e.range.clearContent();
   const v = sh.getRange(r, 1, 1, from.width).getValues()[0];
   if (v[from.text - 1] === '') return;
-  const tgt = e.source.getSheetByName(targetName);
   const start = addRow_(tgt, to);
-  // Priority, text, notes box (with its pop-up notes and colour) and area sit in the same columns on every tab.
-  sh.getRange(r, 1, 1, 4).copyTo(tgt.getRange(start, 1, 1, 4));
-  tgt.getRange(start, to.det).setValue(false);
-  tgt.getRange(start, to.date).setValue(Utilities.formatDate(new Date(), TZ, 'dd/MM/yyyy'));
+  // Priority, text, notes box (with its pop-up notes and colour) and area, matched by heading.
+  ['prio', 'text', 'det', 'area'].forEach(k => {
+    if (from[k] && to[k]) sh.getRange(r, from[k]).copyTo(tgt.getRange(start, to[k]));
+  });
+  if (to.det) tgt.getRange(start, to.det).setValue(false);
+  stampDate_(tgt, to, start);
   sh.deleteRow(r);
   sortByPriority_(tgt, to);
   e.source.toast('Moved to ' + targetName);
@@ -137,7 +157,7 @@ function addRow_(tgt, L) {
   dst.clearNote();
   dst.setBackground(null);
   tgt.getRange(start, L.text).setWrap(true);
-  tgt.getRange(start, L.det).setValue(false);
+  if (L.det) tgt.getRange(start, L.det).setValue(false);
   if (L.done) tgt.getRange(start, L.done).setValue(false);
   return start;
 }
@@ -145,12 +165,13 @@ function addRow_(tgt, L) {
 // ---------- Installable trigger: needs "Turn on extras" once ----------
 function onEditExtras(e) {
   const sh = e.range.getSheet();
-  const L = LAYOUT[sh.getName()];
-  if (!L || e.range.getRow() < 2 || e.range.getNumRows() > 1 || e.range.getNumColumns() > 1) return;
+  if (e.range.getRow() < 2 || e.range.getNumRows() > 1 || e.range.getNumColumns() > 1) return;
+  const L = layout_(sh);
+  if (!L) return;
   const col = e.range.getColumn();
   const r = e.range.getRow();
-  if (col === L.det && String(e.value).toUpperCase() === 'TRUE') return openDetails_(sh, L, r, e.range);
-  if (col === L.move && FILES[e.value] && e.value !== thisFileName_(e.source)) return moveToOtherFile_(e, sh, L, r);
+  if (L.det && col === L.det && String(e.value).toUpperCase() === 'TRUE') return openDetails_(sh, L, r, e.range);
+  if (L.move && col === L.move && FILES[e.value] && e.value !== thisFileName_(e.source)) return moveToOtherFile_(e, sh, L, r);
 }
 
 function openDetails_(sh, L, r, cell) {
@@ -167,7 +188,7 @@ function openDetails_(sh, L, r, cell) {
 // Called from the pop-up. Finds the row again by its text, in case rows moved while it was open.
 function saveDetails(sheetName, row, task, details) {
   const sh = SpreadsheetApp.getActive().getSheetByName(sheetName);
-  const L = LAYOUT[sheetName];
+  const L = layout_(sh);
   let r = row;
   if (String(sh.getRange(r, L.text).getValue()) !== task) {
     const texts = sh.getRange(2, L.text, Math.max(sh.getLastRow() - 1, 1), 1).getValues();
@@ -188,16 +209,18 @@ function moveToOtherFile_(e, sh, L, r) {
   e.range.clearContent();
   const v = sh.getRange(r, 1, 1, L.width).getValues()[0];
   if (v[L.text - 1] === '') return;
-  const note = sh.getRange(r, L.det).getNote();
+  const note = L.det ? sh.getRange(r, L.det).getNote() : '';
   const other = SpreadsheetApp.openById(FILES[targetFile]);
   const tgt = other.getSheetByName(sh.getName());
-  const to = LAYOUT[sh.getName()];
+  const to = layout_(tgt);
   const start = addRow_(tgt, to);
   // Area is left blank: the two files have different areas.
-  tgt.getRange(start, 1, 1, 2).setValues([[v[L.prio - 1], v[L.text - 1]]]);
-  if (note) tgt.getRange(start, to.det).setNote(note).setBackground(HAS_DETAILS);
-  tgt.getRange(start, to.date).setValue(Utilities.formatDate(new Date(), TZ, 'dd/MM/yyyy'));
-  if (to.remind) tgt.getRange(start, to.remind, 1, 2).setValues([[v[L.remind - 1], v[L.repeat - 1]]]);
+  tgt.getRange(start, to.prio).setValue(v[L.prio - 1]);
+  tgt.getRange(start, to.text).setValue(v[L.text - 1]);
+  if (note && to.det) tgt.getRange(start, to.det).setNote(note).setBackground(HAS_DETAILS);
+  stampDate_(tgt, to, start);
+  if (to.remind && L.remind) tgt.getRange(start, to.remind).setValue(v[L.remind - 1]);
+  if (to.repeat && L.repeat) tgt.getRange(start, to.repeat).setValue(v[L.repeat - 1]);
   sh.deleteRow(r);
   sortByPriority_(tgt, to);
   e.source.toast('Moved to ' + targetFile + ' > ' + sh.getName());
@@ -227,9 +250,9 @@ function register_() {
 
 function openDetailsForSelection() {
   const sh = SpreadsheetApp.getActiveSheet();
-  const L = LAYOUT[sh.getName()];
+  const L = layout_(sh);
   const r = sh.getActiveRange().getRow();
-  if (!L || r < 2) return SpreadsheetApp.getUi().alert('Select a row on To-do, To buy, Remember or Notes & ideas first.');
+  if (!L || !L.det || r < 2) return SpreadsheetApp.getUi().alert('Select a row on To-do, To buy, Remember or Notes & ideas first.');
   openDetails_(sh, L, r, sh.getRange(r, L.det));
 }
 
@@ -261,12 +284,12 @@ function sendDailyEmail(e) {
   ['Personal', 'WORK'].forEach(f => {
     const ss = SpreadsheetApp.openById(FILES[f]);
     ['To-do'].forEach(tab => {                       // morning email: To-do tabs only
-      const L = LAYOUT[tab];
       const sh = ss.getSheetByName(tab);
       if (!sh || sh.getLastRow() < 2) return;
+      const L = layout_(sh);
       const n = sh.getLastRow() - 1;
       const vals = sh.getRange(2, 1, n, L.width).getValues();
-      const notes = sh.getRange(2, L.det, n, 1).getNotes();
+      const notes = L.det ? sh.getRange(2, L.det, n, 1).getNotes() : vals.map(() => ['']);
       vals.forEach((v, i) => {
         const text = v[L.text - 1];
         if (!text || isDone_(L, v)) return;            // done rows aren't in the email
@@ -289,7 +312,7 @@ function sendDailyEmail(e) {
   let film = '';
   const fsh = SpreadsheetApp.openById(FILES.WORK).getSheetByName('To film');
   if (fsh && fsh.getLastRow() > 1) {
-    const FL = LAYOUT['To film'];
+    const FL = layout_(fsh);
     const fv = fsh.getRange(2, 1, fsh.getLastRow() - 1, FL.width).getValues();
     const open = fv.filter(v => String(v[1]).trim() !== '' && v[4] !== true);
     let top = open.filter(v => v[0] === 'High');
@@ -309,12 +332,13 @@ function checkReminders() {
   if (isWeekend_(now)) return;                           // no emails at weekends
   ['Personal', 'WORK'].forEach(f => {
     const ss = SpreadsheetApp.openById(FILES[f]);
-    const L = LAYOUT['To-do'];
     const sh = ss.getSheetByName('To-do');
     if (!sh || sh.getLastRow() < 2) return;
+    const L = layout_(sh);
+    if (!L.remind) return;
     const n = sh.getLastRow() - 1;
     const vals = sh.getRange(2, 1, n, L.width).getValues();
-    const notes = sh.getRange(2, L.det, n, 1).getNotes();
+    const notes = L.det ? sh.getRange(2, L.det, n, 1).getNotes() : vals.map(() => ['']);
     vals.forEach((v, i) => {
       let d = v[L.remind - 1];
       const text = v[L.text - 1];
