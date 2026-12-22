@@ -65,6 +65,7 @@
   .bigbtn.ok { background: var(--ok); }
   .bigbtn.danger { background: var(--p-high); }
   .bigbtn.ghost { background: #fff; color: var(--ink); box-shadow: none; border: 2px solid var(--line); }
+  .bigbtn.ghost.del { color: var(--p-high); }
   .bigbtn:disabled { opacity: .45; }
 
   /* Bottom sheet */
@@ -423,6 +424,7 @@
         <button class="bigbtn" id="edSave" disabled>Save changes</button>
         ${it.done ? `<button class="bigbtn ghost" id="edUndone">Not ${esc(td.doneLabel.toLowerCase())} – put it back</button>`
           : `<button class="bigbtn ${td.doneLabel ? 'ok' : 'danger'}" id="edDone">${doneWord}</button>`}
+        ${td.doneLabel ? '<button class="bigbtn ghost del" id="edDelete">Delete</button>' : ''}
       </div>
       ${td.hasNoteBox ? `<div class="notesbar" id="edNotesBar"><button class="bigbtn" id="edNotesBtn">📝 ${it.note ? 'Edit notes' : 'Add notes'}</button></div>
       <div id="edNotesPanel" class="hidden">
@@ -495,6 +497,13 @@
       closeSheet();
       sendLater({ action: td.doneLabel ? 'done' : 'remove', book, tab, row: it.row, text: it.text },
         td.doneLabel ? `${td.doneLabel} ✓` + (tab === 'To film' ? '' : ' – moves down tonight, cleared Sunday') : 'Deleted');
+    };
+    // Tabs with a Done box also get Delete, for done or unwanted tasks: two taps, then the usual Undo.
+    const delBtn = $('#edDelete');
+    if (delBtn) delBtn.onclick = () => {
+      if (delBtn.textContent === 'Delete') { delBtn.textContent = 'Tap again to delete'; return; }
+      closeSheet();
+      sendLater({ action: 'remove', book, tab, row: it.row, text: it.text }, 'Deleted');
     };
     $('#edUndone') && ($('#edUndone').onclick = () => {
       closeSheet(); send({ action: 'undone', book, tab, row: it.row, text: it.text }); toast('Put back ✓');
